@@ -12,4 +12,8 @@ extern unsigned long sukisu_compact_find_symbol(const char *name);
  */
 extern bool sukisu_compact_find_value(const char *name, unsigned long *out_value);
 
+/* True for multi-field data objects that must be bound to their real address
+ * (ADRP+ADD field access), not wrapped in a one-pointer GOT slot. */
+extern bool sukisu_compact_is_direct_data(const char *name);
+
 #endif

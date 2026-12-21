@@ -14,6 +14,7 @@
 #include <linux/spinlock.h>
 #include <linux/rcupdate.h>
 #include <linux/utsname.h>
+#include <linux/sched.h>
 #include <asm/elf.h>
 #include <linux/vmalloc.h>
 #include <linux/mm.h>
@@ -289,6 +290,52 @@ struct CompactAddressSymbol {
     void *addr;
 };
 
+/*
+ * task_struct_offset ABI — MUST match kp-kid's compiled layout
+ * (kpm/KernelPatch/kernel/linux/include/linux/sched.h: struct task_struct_offset,
+ * 17 x int16). Populated from the android15-6.6 DDK headers via offsetof();
+ * one KO per KMI bucket, so this is generic across android15-6.6 devices
+ * rather than a per-device table. Mirrors bmax121 KernelPatch 0.14
+ * lkm/kpm/symbols.c. Fields the LKM cannot resolve statically stay -1.
+ *
+ * This is a multi-field DATA object the KPM reaches via ADRP+ADD (not a
+ * pointer-variable GOT slot), so kploader must bind it directly (see
+ * sukisu_compact_is_direct_data()).
+ */
+struct kpm_task_struct_offset {
+    int16_t pid_offset, tgid_offset, thread_pid_offset, ptracer_cred_offset;
+    int16_t real_cred_offset, cred_offset, comm_offset, fs_offset, files_offset;
+    int16_t loginuid_offset, sessionid_offset, seccomp_offset, security_offset;
+    int16_t stack_offset, tasks_offset, mm_offset, active_mm_offset;
+};
+
+static struct kpm_task_struct_offset kpm_task_struct_offset = {
+    .pid_offset = offsetof(struct task_struct, pid),
+    .tgid_offset = offsetof(struct task_struct, tgid),
+    .thread_pid_offset = offsetof(struct task_struct, thread_pid),
+    .ptracer_cred_offset = offsetof(struct task_struct, ptracer_cred),
+    .real_cred_offset = offsetof(struct task_struct, real_cred),
+    .cred_offset = offsetof(struct task_struct, cred),
+    .comm_offset = offsetof(struct task_struct, comm),
+    .fs_offset = offsetof(struct task_struct, fs),
+    .files_offset = offsetof(struct task_struct, files),
+    .loginuid_offset = -1,
+    .sessionid_offset = -1,
+    .seccomp_offset = offsetof(struct task_struct, seccomp),
+    .security_offset = -1,
+    .stack_offset = offsetof(struct task_struct, stack),
+    .tasks_offset = offsetof(struct task_struct, tasks),
+    .mm_offset = offsetof(struct task_struct, mm),
+    .active_mm_offset = offsetof(struct task_struct, active_mm),
+};
+
+/* Data objects that must be bound to their real address (ADRP+ADD field
+ * access) rather than wrapped in a one-pointer GOT slot. */
+bool sukisu_compact_is_direct_data(const char *name)
+{
+    return !strcmp(name, "task_struct_offset");
+}
+
 unsigned long sukisu_compact_find_symbol(const char *name);
 
 static struct CompactAddressSymbol address_symbol[] = {
@@ -319,6 +366,7 @@ static struct CompactAddressSymbol address_symbol[] = {
     { "kf_vsnprintf", &kpm_kf_vsnprintf },
     { "copy_to_user_stack", &kpm_copy_to_user_stack },
     { "current_uid", &kpm_current_uid },
+    { "task_struct_offset", &kpm_task_struct_offset },
     { "hook", &hook },
     { "unhook", &unhook },
     { "hook_wrap", &hook_wrap },

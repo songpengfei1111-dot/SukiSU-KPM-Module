@@ -396,6 +396,11 @@ static int simplify_symbols(struct kpm_module *mod, struct kpm_load_info *info)
             }
             want_direct = !!(call26[i / BITS_PER_LONG] &
                              (1UL << (i % BITS_PER_LONG)));
+            /* Multi-field data objects (task_struct_offset) are reached via
+             * ADRP+ADD field access and must bind to the real object, not a
+             * one-pointer slot. */
+            if (!want_direct && sukisu_compact_is_direct_data(name))
+                want_direct = true;
             if (want_direct) {
                 /* Reached only by BL imm26: KPM expects to branch to the
                  * real function entry. Do not route through a slot, or the
