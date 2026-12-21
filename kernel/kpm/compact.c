@@ -13,6 +13,7 @@
 #include <linux/list.h>
 #include <linux/spinlock.h>
 #include <linux/rcupdate.h>
+#include <linux/utsname.h>
 #include <asm/elf.h>
 #include <linux/vmalloc.h>
 #include <linux/mm.h>

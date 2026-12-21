@@ -119,7 +119,8 @@ noinline void sukisu_kpm_version(char *buf, int bufferSize)
 EXPORT_SYMBOL(sukisu_kpm_version);
 
 noinline int sukisu_handle_kpm(unsigned long control_code, unsigned long arg1,
-                               unsigned long arg2, unsigned long result_code)
+                               unsigned long arg2, unsigned long result_code,
+                               unsigned long reserved)
 {
     int res = -1;
     if (control_code == SUKISU_KPM_LOAD) {
@@ -146,8 +147,15 @@ noinline int sukisu_handle_kpm(unsigned long control_code, unsigned long arg1,
                               255);
         }
 
+        /* reserved is a user pointer to reserved_buffer_t (16KB config).
+         * Pass it through; the loader duplicates it via m_memdup_user. */
+        if (reserved && !access_ok((void __user *)reserved,
+                                   sizeof(size_t) + 16384))
+            goto invalid_arg;
+
         sukisu_kpm_load_module_path((const char *)&kernel_load_path,
-                                    (const char *)&kernel_args_buffer, NULL,
+                                    (const char *)&kernel_args_buffer,
+                                    (void __user *)reserved,
                                     &res);
     } else if (control_code == SUKISU_KPM_UNLOAD) {
         char kernel_name_buffer[256];
@@ -298,5 +306,5 @@ __visible int do_kpm(void __user *arg)
     }
 
     return sukisu_handle_kpm(cmd.control_code, cmd.arg1, cmd.arg2,
-                             cmd.result_code);
+                             cmd.result_code, cmd.arg3);
 }

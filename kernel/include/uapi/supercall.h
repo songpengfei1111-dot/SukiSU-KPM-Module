@@ -194,6 +194,9 @@ struct ksu_kpm_cmd {
     __aligned_u64 __user arg1;
     __aligned_u64 __user arg2;
     __aligned_u64 __user result_code;
+    /* Extended: user pointer to reserved_buffer_t{size_t len; char[]} config
+     * for SUKISU_KPM_LOAD. Zero/NULL = no config (hello style). */
+    __aligned_u64 __user arg3;
 };
 
 /* IOCTL command definitions */
