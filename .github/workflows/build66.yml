@@ -1,0 +1,42 @@
+name: Build KPM 6.6 (pathfix)
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:android15-6.6-20260828
+      options: --privileged
+    steps:
+    - uses: actions/checkout@v4
+    - name: Build kernelsu.ko with KPM
+      run: |
+        set -e
+        echo "GITHUB_WORKSPACE=$GITHUB_WORKSPACE  PWD=$PWD"
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        cd kernel
+        SRC=/opt/ddk/src/android15-6.6
+        KDIR=/opt/ddk/kdir/android15-6.6
+        MODPOST=$SRC/scripts/mod/modpost.c
+        sed -i 's,//		check_exports(mod);,		check_exports(mod);,' "$MODPOST" || true
+        sed -i 's,//		s->module = exp->module;,		s->module = exp->module;,' "$MODPOST" || true
+        sed -i "s/^static void __attribute__((unused)) check_exports(/static void check_exports(/" "$MODPOST" || true
+        rm -f "$KDIR/scripts/mod/modpost"
+        touch "$MODPOST"
+        gcc -O2 -c -I"$SRC/scripts/mod" -I"$SRC/scripts/include" -I"$KDIR/scripts/mod" -Dmain=file2alias_main "$SRC/scripts/mod/file2alias.c" -o /tmp/file2alias.o || true
+        MODS="$SRC/scripts/mod"
+        SRCS=""
+        for extra in symcheck.c symsearch.c; do [ -f "$MODS/$extra" ] && SRCS="$SRCS $MODS/$extra"; done
+        gcc -O2 -I"$SRC/scripts/mod" -I"$SRC/scripts/include" -I"$KDIR/scripts/mod" -o "$KDIR/scripts/mod/modpost" "$MODPOST" "$MODS/sumversion.c" $SRCS /tmp/file2alias.o || true
+        CONFIG_KSU=m CONFIG_KPM=y KBUILD_MODPOST_WARN=1 CC=clang make
+        ls -lh kernelsu.ko
+        readelf -SW kernelsu.ko | grep -q __versions
+        nm kernelsu.ko | grep -qE 'T sukisu_kpm_load_module_path'
+        mkdir -p "$GITHUB_WORKSPACE/out"
+        cp kernelsu.ko "$GITHUB_WORKSPACE/out/android15-6.6_kernelsu_kpm.ko"
+        ls -lh "$GITHUB_WORKSPACE/out"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: kernelsu-kpm-android15-6.6
+        path: out/android15-6.6_kernelsu_kpm.ko
+        if-no-files-found: error
