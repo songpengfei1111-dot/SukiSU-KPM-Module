@@ -786,8 +786,19 @@ long kpm_unload_module(const char *name, void *__user reserved)
     synchronize_rcu_expedited();
     msleep(50);
 
-    pr_info("kpm-unload: freeing exec image %px for %s\n", mod->start, name);
-    kp_free_exec(mod->start);
+    /*
+     * Intentionally retain the executable KPM image (mod->start) for the rest
+     * of the boot: in-flight hook callbacks may still execute here, and the
+     * inline-hook handlers are not RCU-protected, so no grace period bounds
+     * that window. Returning the image to module_alloc() on hot unload caused
+     * a moving-use-after-free / hard reset on MIUI 6.6.56. The image is small
+     * (~75 KiB); the temp-root hot-reload workflow tolerates retaining it.
+     * The module is already removed from the list and `mod` metadata is freed,
+     * so a later load allocates a fresh independent image.
+     */
+    pr_info("kpm-unload: retaining exec image %px for %s (hot-reload safety)\n",
+            mod->start, name);
+    /* kp_free_exec(mod->start); -- intentionally retained */
     kvfree(mod);
 
     logkfi("name: %s, rc: %d\n", name, (int)rc);

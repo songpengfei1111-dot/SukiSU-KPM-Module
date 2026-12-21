@@ -170,16 +170,23 @@ void hook_mem_free(void *payload)
 			list_del(&mem->list);
 			mutex_unlock(&kp_hook_lock);
 			/*
-			 * hook_uninstall() already restored the target prologue, but a
-			 * CPU may have entered this transit trampoline just before the
-			 * restore and still be executing it / the KPM callback. Wait for
-			 * a grace period plus a short drain BEFORE returning the
-			 * executable page to module_alloc(); freeing it immediately was
-			 * the hot-unload use-after-free source on MIUI 6.6.56.
+			 * Teardown safety on MIUI 6.6.56 (CFI/SCS/PAC): restoring the
+			 * prologue does not guarantee another CPU has left the transit /
+			 * relocation trampoline yet, and these hook handlers run in plain
+			 * process context (not under an RCU read-side critical section), so
+			 * synchronize_rcu() cannot bound the window. Returning the
+			 * executable page to module_alloc() immediately let it be
+			 * reclaimed/reused while an in-flight call still executed it ->
+			 * moving crash point / hard reset during KPM unload.
+			 *
+			 * Keep the executable region mapped for the rest of the boot
+			 * (upstream hmem.c uses a persistent pool with the same property).
+			 * The tracking node is removed so a later reload allocates fresh
+			 * memory and never matches this stale origin. The leaked region
+			 * is a few pages per unload, acceptable for the temp-root hot
+			 * reload workflow.
 			 */
-			synchronize_rcu_expedited();
-			msleep(10);
-			kp_hook_exec_free(mem->region);
+			/* kp_hook_exec_free(mem->region); -- intentionally retained */
 			kfree(mem);
 			return;
 		}
