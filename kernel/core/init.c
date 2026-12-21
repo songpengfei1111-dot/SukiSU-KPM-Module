@@ -180,9 +180,16 @@ int __init kernelsu_init(void)
         ksu_boot_completed = true;
         track_throne(false);
 
-        if (!getenforce()) {
-            pr_info("Permissive SELinux, enforcing\n");
-            setenforce(true);
+        /* kp-runtime temp-root flow runs inside a fastboot-injected
+         * androidboot.selinux=permissive window. Do NOT flip back to
+         * enforcing here: the caller is the mqsas root shell (hypsys domain),
+         * not the elevated ksud process, and once enforcing it can no longer
+         * exec the shell-labeled KPM client / read /proc/modules. The device
+         * returns to enforcing on reboot. KSU's own sepolicy still applies. */
+        if (getenforce()) {
+            pr_info("SELinux already enforcing\n");
+        } else {
+            pr_info("keeping Permissive for kp-runtime window\n");
         }
 
     } else {
