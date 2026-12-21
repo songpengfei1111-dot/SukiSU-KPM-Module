@@ -23,6 +23,7 @@
 #include <linux/list.h>
 #include <linux/spinlock.h>
 #include <linux/rcupdate.h>
+#include <linux/delay.h>
 #include <linux/uaccess.h>
 #include <linux/mm.h>
 #include <linux/moduleloader.h>
@@ -732,6 +733,10 @@ long kpm_load_module(const void *data, int len, const char *args, const char *ev
 
 free:
     if (mod->args) kvfree(mod->args);
+    /* Same drain as unload: a failed init may already have installed hooks
+     * whose callbacks live in mod->start. */
+    synchronize_rcu_expedited();
+    msleep(50);
     kp_free_exec(mod->start);
 free1:
     kvfree(mod);
@@ -745,27 +750,49 @@ long kpm_unload_module(const char *name, void *__user reserved)
     if (!name) return -EINVAL;
     logkfe("name: %s\n", name);
 
-    rcu_read_lock();
     long rc = 0;
+    struct kpm_module *mod;
 
-    struct kpm_module *mod = kpm_find_module(name);
+    /* RCU read-side only protects the lookup/list; the exit call and the
+     * executable-memory release below must NOT run inside this critical
+     * section (they can sleep and we need a grace period afterwards). */
+    rcu_read_lock();
+    mod = kpm_find_module(name);
     if (!mod) {
+        rcu_read_unlock();
         rc = -ENOENT;
         goto out;
     }
     list_del(&mod->list);
+    rcu_read_unlock();
+
+    pr_info("kpm-unload: calling exit for %s (exit=%px)\n", name, (void *)*mod->exit);
     rc = (long)kp_remote_call4((void *)*mod->exit, (unsigned long)reserved, 0, 0, 0);
+    pr_info("kpm-unload: exit returned rc=%ld for %s\n", rc, name);
 
     if (mod->args) kvfree(mod->args);
     if (mod->ctl_args) kvfree(mod->ctl_args);
 
+    /*
+     * kpb_exit() restores every inline hook prologue and frees the per-hook
+     * trampoline pages, but another CPU may already have entered a transit
+     * and be executing a before/after callback that lives in THIS module's
+     * executable image (binder/file/syscall hooks are hit constantly). Wait
+     * for an RCU grace period and a short drain so those in-flight handlers
+     * finish before the image is returned to module_alloc. Freeing it early
+     * caused a deterministic use-after-free / hard reset on MIUI 6.6.56
+     * (CFI/SCS/PAC) during hot unload.
+     */
+    synchronize_rcu_expedited();
+    msleep(50);
+
+    pr_info("kpm-unload: freeing exec image %px for %s\n", mod->start, name);
     kp_free_exec(mod->start);
     kvfree(mod);
 
     logkfi("name: %s, rc: %d\n", name, (int)rc);
 
 out:
-    rcu_read_unlock();
     return rc;
 }
 

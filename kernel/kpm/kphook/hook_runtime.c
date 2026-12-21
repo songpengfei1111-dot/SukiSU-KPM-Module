@@ -7,6 +7,8 @@
 #include <linux/string.h>
 #include <linux/types.h>
 #include <linux/vmalloc.h>
+#include <linux/delay.h>
+#include <linux/rcupdate.h>
 #include <asm/cacheflush.h>
 
 #include "include/kp_lkm.h"
@@ -167,6 +169,16 @@ void hook_mem_free(void *payload)
 		if (mem->payload == payload) {
 			list_del(&mem->list);
 			mutex_unlock(&kp_hook_lock);
+			/*
+			 * hook_uninstall() already restored the target prologue, but a
+			 * CPU may have entered this transit trampoline just before the
+			 * restore and still be executing it / the KPM callback. Wait for
+			 * a grace period plus a short drain BEFORE returning the
+			 * executable page to module_alloc(); freeing it immediately was
+			 * the hot-unload use-after-free source on MIUI 6.6.56.
+			 */
+			synchronize_rcu_expedited();
+			msleep(10);
 			kp_hook_exec_free(mem->region);
 			kfree(mem);
 			return;
