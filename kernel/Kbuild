@@ -80,6 +80,12 @@ kernelsu-objs += kpm/super_access.o
 kernelsu-objs += kpm/kploader.o
 kernelsu-objs += kpm/kplo.o
 
+# KernelPatch inline-hook runtime port (Carmenzr/SukiSU-KPM-Module kphook).
+# hook.c is #included by hook_engine.c; hmem.o is NOT linked (hook_runtime
+# defines hook_mem_* itself) to avoid duplicate symbols.
+kernelsu-objs += kpm/kphook/hook_engine.o
+kernelsu-objs += kpm/kphook/hook_runtime.o
+
 ccflags-y += -I$(srctree)/security/selinux -I$(srctree)/security/selinux/include
 ccflags-y += -I$(objtree)/security/selinux -include $(srctree)/include/uapi/asm-generic/errno.h
 
@@ -98,6 +104,7 @@ endif
 endif
 
 ccflags-y += -I$(KSU_KERNEL_DIR) -I$(KSU_KERNEL_DIR)/include
+ccflags-y += -I$(KSU_KERNEL_DIR)/kpm/kphook -I$(KSU_KERNEL_DIR)/kpm/kphook/include
 
 obj-$(CONFIG_KSU) += kernelsu.o
 
